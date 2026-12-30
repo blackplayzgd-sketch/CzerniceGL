@@ -1,4 +1,5 @@
 use rand::random;
+use crate::renderer::data::GpuPuttable;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -26,5 +27,11 @@ impl Point {
     pub fn update(&mut self) {
         self.x += self.vx;
         self.y += self.vy
+    }
+}
+
+impl GpuPuttable for Point {
+    fn stride() -> usize {
+        4 * 4
     }
 }
