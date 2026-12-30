@@ -1,0 +1,13 @@
+[package]
+name = "CzerniceGL"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gl = "0.14.0"
+rand = "0.10.5"
+imgui = "0.12.0"
+mvutils = "1.7.3"
+#imgui-glfw-rs = { version = "0.13.1", features = ["opengl"] }
+imgui-glfw-rs = { version = "0.13.1" }
+imgui-opengl-renderer = "0.12.0"
