@@ -23,8 +23,6 @@ float rand(vec2 co)
     return fract(sin(dot(co.xy ,vec2(12.9898,78.233 + seed))) * 43758.5453);
 }
 
-
-
 vec3 hueToRgb(float h) {
 
     float kr = mod(5.0 + h * 6.0, 6.0);
@@ -84,10 +82,9 @@ void main() {
 
     float l = 1 / (minDist * costam);
 
-    vec3 rgb = vec3(l + minDist * rand(fUV));
     vec3 velRgb = vec3(abs(velX), abs(velY), velX + velY);
 
-    vec3 final = rgb;
+    vec3 final = vec3(l);
 
     if (velocityDisplay == 1) {
         final = velRgb;
