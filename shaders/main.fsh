@@ -52,14 +52,10 @@ float rgbToHue(vec3 rgb) {
 }
 
 void main() {
-
     float minDist = 1000;
     float maxDist = 1;
     float velX = 0.0;
     float velY = 0.0;
-
-
-
 
     for (int i = 0; i < focusCount; i++) {
         Point focus = positions[i];
@@ -89,9 +85,6 @@ void main() {
     if (velocityDisplay == 1) {
         final = velRgb;
     }
-
-
-
 
     outColor = vec4(final.x, final.y, final.z, 1);
 }
