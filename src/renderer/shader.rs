@@ -1,15 +1,25 @@
+use std::cell::RefCell;
 use std::ffi::{CStr, CString};
+use std::rc::Rc;
 use gl::types::{GLfloat, GLint, GLuint};
 use crate::Bindable;
 
 pub struct Shader {
     pub id: u32,
+    pub name: &'static str,
     pub vtx: String,
     pub fsh: String,
 }
 
+pub type ShaderRef = Rc<RefCell<Shader>>;
+
+thread_local! {
+    pub static SHADERS: RefCell<Vec<ShaderRef>> =
+        RefCell::new(Vec::new());
+}
+
 impl Shader {
-    pub fn new(vertex_source: &str, fragment_source: &str) -> Shader {
+    pub fn new(name: &'static str, vertex_source: &str, fragment_source: &str) -> ShaderRef {
         let program;
 
         unsafe {
@@ -35,11 +45,18 @@ impl Shader {
             gl::DeleteShader(fsh);
         }
 
-        Shader {
+        let shader = Rc::new(RefCell::new(Shader {
             id: program,
+            name,
             vtx: vertex_source.to_string(),
             fsh: fragment_source.to_string(),
-        }
+        }));
+
+        SHADERS.with(|shaders| {
+            shaders.borrow_mut().push(shader.clone())
+        });
+
+        shader
     }
 
     fn check_shader(shader_id: GLuint) {

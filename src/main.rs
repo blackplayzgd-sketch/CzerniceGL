@@ -1,15 +1,17 @@
 pub mod util;
 pub mod very_crucial_NOT_utilities;
 pub mod renderer;
-mod egui_input;
+mod events;
+mod CzerniceUI;
 
-use crate::renderer::shader::Shader;
+use crate::renderer::shader::{Shader, SHADERS};
 use crate::renderer::ubo::UBO;
 use crate::util::generate_foci;
 use crate::very_crucial_NOT_utilities::Point;
 use glfw::{Action, Context, Key, Modifiers, MouseButton, Window, WindowMode};
-use imgui::Condition::Always;
 use rand::{random, random_range};
+use crate::CzerniceUI::CzerniceUIState;
+use crate::events::EventSystem;
 
 const WINDOW_WIDTH: u32 = 800;
 const WINDOW_HEIGHT: u32 = 600;
@@ -29,10 +31,12 @@ struct CzerniceState {
     pub R: f32,
 
     pub costam: f32,
+
+    pub ui_state: CzerniceUIState
 }
 
 impl CzerniceState {
-    pub fn new() -> Self {
+    pub fn new(window: &mut Window) -> Self {
         Self {
             foci: generate_foci(FOCUS_POINT_COUNT),
             selected_focus_index: None,
@@ -46,6 +50,8 @@ impl CzerniceState {
             R: 0.2,
             
             costam: 20.0,
+
+            ui_state: CzerniceUIState::new(window),
         }
     }
 }
@@ -53,7 +59,6 @@ impl CzerniceState {
 fn main() {
     // region GLFW/ImGui/OpenGL init
     let mut glfw = glfw::init(glfw::fail_on_errors).unwrap();
-    let mut imgui = imgui::Context::create();
 
     glfw.default_window_hints();
     glfw.window_hint(glfw::WindowHint::ContextVersion(4, 6));
@@ -66,34 +71,12 @@ fn main() {
         .expect("fuck you kys retardxc");
 
     window.make_current();
-    window.set_key_polling(true);
-    window.set_mouse_button_polling(true);
-    window.set_cursor_pos_polling(true);
-
     window.set_all_polling(true);
     
     gl::load_with(|s| {
         window.get_proc_address(s)
             .map_or(std::ptr::null(), |p| p as *const _)
     });
-
-    let egui_ctx = egui::Context::default();
-
-    let glow_context = unsafe {
-        glow::Context::from_loader_function(|s| {
-            window.get_proc_address(s)
-                .map_or(std::ptr::null(), |f| f as *const _)
-        })
-    };
-
-    let glow_context = std::sync::Arc::new(glow_context);
-
-    let mut painter = egui_glow::Painter::new(
-        glow_context,
-        "",
-        None,
-        false,
-    ).expect("Failed to initialize egui OpenGL painter");
 
     unsafe {
         window.set_framebuffer_size_callback(|arg0: &mut Window, arg1: i32, arg2: i32| {
@@ -102,9 +85,13 @@ fn main() {
     }
     // endregion
     
-    let mut state = CzerniceState::new();
+    let mut state = CzerniceState::new(&mut window);
 
-    let mut shader = Shader::new(
+    let mut events: EventSystem<CzerniceState> = EventSystem::new(events);
+    events.subscribe(|state, event| state.ui_state.on_event(event));
+
+    let shader = Shader::new(
+        "main",
         include_str!("../shaders/main.vsh"),
         include_str!("../shaders/main.fsh")
     );
@@ -123,7 +110,10 @@ fn main() {
 
     while !window.should_close() {
         let size = window.get_framebuffer_size();
-        if size.0 == 0 || size.1 == 0 { continue };
+        if size.0 == 0 || size.1 == 0 {
+            glfw.wait_events();
+            continue;
+        }
 
         let czernice_factor = [1.0 / window.get_framebuffer_size().0 as f32, 1.0 / window.get_framebuffer_size().1 as f32];
 
@@ -131,38 +121,28 @@ fn main() {
         let true_mouse_x = mouse_x as f32 * czernice_factor[0];
         let true_mouse_y = - mouse_y as f32 * czernice_factor[1] + 1.0;
 
-        let mut input = egui::RawInput::default();
+        let frame = events.poll(&mut state);
 
-        let window_size = window.get_size();
-        let framebuffer_size = window.get_framebuffer_size();
-        let scale = window.get_content_scale().0;
-
-        input.screen_rect = Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(
-                window_size.0 as f32,
-                window_size.1 as f32,
-            ),
-        ));
-
-        input.time = Some(glfw.get_time());
-
-        let cursor = window.get_cursor_pos();
-
-        for (_, event) in glfw::flush_messages(&events) {
-            if let glfw::WindowEvent::Key(Key::S, _, Action::Press, mods) = event {
+        for event in &frame {
+            if let glfw::WindowEvent::Key(Key::S, _, Action::Press, mods) = event.raw {
                 if mods.contains(Modifiers::Control) {
-                    shader.recreate()
+                    SHADERS.with(|shaders| {
+                        for shader in shaders.borrow().iter() {
+                            let mut shader = shader.borrow_mut();
+
+                            shader.recreate()
+                        }
+                    })
                 }
             }
 
-            input.events.extend(
-                egui_input::convert_event(event.clone(), cursor)
-            );
-
-            if egui_ctx.wants_pointer_input() || egui_ctx.wants_keyboard_input() {
-                continue;
+            if let glfw::WindowEvent::Key(Key::RightShift, _, Action::Press, _) = event.raw {
+                state.ui_state.show_top = !state.ui_state.show_top;
             }
+        }
+
+        for event in frame.iter().filter(|event| !event.captured) {
+            let event = &event.raw;
 
             if let glfw::WindowEvent::Key(Key::Escape, _, Action::Press, _) = event {
                 window.set_should_close(true);
@@ -200,7 +180,7 @@ fn main() {
             }
 
 
-            if let glfw::WindowEvent::MouseButton(MouseButton::Button1, Action::Press, _)= event {
+            if let glfw::WindowEvent::MouseButton(MouseButton::Button1, Action::Press, _) = event {
                 println!("Mouse pos x: {}, y: {}", mouse_x, mouse_y);
                 for i in 0..state.foci.len() {
                     let focus = &state.foci[i];
@@ -216,7 +196,7 @@ fn main() {
                 }
             }
 
-            if let glfw::WindowEvent::MouseButton(MouseButton::Button2, Action::Press, _)= event {
+            if let glfw::WindowEvent::MouseButton(MouseButton::Button2, Action::Press, _) = event {
                 println!("Mouse pos x: {}, y: {}", mouse_x, mouse_y);
                 for i in 0..state.foci.len() {
                     let focus = &mut state.foci[i];
@@ -323,6 +303,7 @@ fn main() {
             gl::ClearColor(0.5, 0.3, 0.6, 1.0);
             gl::Clear(gl::COLOR_BUFFER_BIT);
 
+            let shader = shader.borrow();
             shader.bind();
             shader.uniform1f("costam", state.costam);
             shader.uniform1f("seed", seed);
@@ -333,139 +314,13 @@ fn main() {
             gl::UseProgram(0);
         }
 
-        let output = egui_ctx.run(input, |ctx| {
-            egui::Window::new("CzerniceControl Center")
-                .default_size([300.0, 200.0])
-                .resizable(true)
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.heading("CzerniceGL");
-
-                            ui.separator();
-
-                            ui.label("Simulation controls");
-
-                            ui.checkbox(&mut state.running, "Running");
-                            ui.checkbox(&mut state.velocity_display, "Velocity display");
-
-                            ui.separator();
-
-                            egui::CollapsingHeader::new("Shader Editor")
-                                .default_open(true)
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label("main.fsh");
-                                        // Optional: add a "Recompile" button or status badge here
-                                    });
-
-                                    ui.separator();
-
-                                    let mut theme = egui_extras::syntax_highlighting::CodeTheme::from_memory(
-                                        ui.ctx(),
-                                        ui.style(),
-                                    );
-                                    // Optional: let the user toggle dark/light code theme
-                                    ui.collapsing("Theme", |ui| {
-                                        theme.ui(ui);
-                                        theme.clone().store_in_memory(ui.ctx());
-                                    });
-
-                                    let mut layouter = |ui: &egui::Ui,
-                                                        text: &dyn egui::TextBuffer,
-                                                        wrap_width: f32| {
-                                        let mut job = egui_extras::syntax_highlighting::highlight(
-                                            ui.ctx(),
-                                            ui.style(),
-                                            &theme,
-                                            text.as_str(),
-                                            "glsl", // works properly with `syntect` enabled
-                                        );
-                                        job.wrap.max_width = wrap_width;
-                                        ui.fonts(|fonts| fonts.layout_job(job))
-                                    };
-
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("main_fsh_scroll")
-                                        .max_height(350.0)
-                                        .show(ui, |ui| {
-                                            let output = egui::TextEdit::multiline(&mut shader.fsh)
-                                                .id_salt("main_fsh_editor")
-                                                .font(egui::TextStyle::Monospace)
-                                                .code_editor()
-                                                .desired_width(f32::INFINITY)
-                                                .desired_rows(20)
-                                                .layouter(&mut layouter)
-                                                .show(ui);
-
-                                            // Optional: show cursor line/col or trigger hot-reload on edits
-                                            if output.response.changed() {
-                                                // mark shader dirty / recompile
-                                            }
-                                        });
-                                });
-
-                            ui.add(
-                                egui::Slider::new(&mut state.e0, 0.0..=1.0)
-                                    .text("e0")
-                            );
-
-                            ui.add(
-                                egui::Slider::new(&mut state.G, 0.0..=1.0)
-                                    .text("G")
-                            );
-
-                            ui.add(
-                                egui::Slider::new(&mut state.mu, 0.0..=2.0)
-                                    .text("mu")
-                            );
-
-                            ui.add(
-                                egui::Slider::new(&mut state.c, 0.0..=2.0)
-                                    .text("c")
-                            );
-
-                            ui.add(
-                                egui::Slider::new(&mut state.R, 0.0..=1.0)
-                                    .text("R")
-                            );
-
-                            ui.add(
-                                egui::Slider::new(&mut state.costam, 0.0..=100.0)
-                                    .text("costam")
-                            );
-
-                            ui.separator();
-
-                            if ui.button("Regenerate foci").clicked() {
-                                state.foci = generate_foci(FOCUS_POINT_COUNT);
-                            }
-
-                            ui.label(format!("Focus count: {}", state.foci.len()));
-
-                            if let Some(index) = state.selected_focus_index {
-                                ui.label(format!("Selected focus: {}", index));
-                            }
-                        })
-                });
-        });
-
-        let primitives = egui_ctx.tessellate(
-            output.shapes,
-            output.pixels_per_point,
+        let mut ui = std::mem::replace(
+            &mut state.ui_state,
+            CzerniceUIState::new(&mut window),
         );
+        ui.render(&window, glfw.get_time(), &mut state);
+        state.ui_state = ui;
 
-        painter.paint_and_update_textures(
-            [
-                framebuffer_size.0 as u32,
-                framebuffer_size.1 as u32,
-            ],
-            scale,
-            &primitives,
-            &output.textures_delta,
-        );
-        
         old_mouse_x = true_mouse_x;
         old_mouse_y = true_mouse_y;
 
